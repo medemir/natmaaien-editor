@@ -1,0 +1,18 @@
+[general]
+name=Natmaaien Editor
+qgisMinimumVersion=3.16
+description=Eén paneel om slootdelen te knippen, samen te voegen en te tekenen, en maaimethode, bereikbaarheid en afvoer in te vullen.
+about=Hulpmiddel voor het voorbereiden van bestekken voor natmaaien van sloten (voorbeeld: sloten van een Nederlandse gemeente). Werkt op een lijnlaag (bv. GeoPackage) met de velden Nr, maaimethode, bereikbaar, afvoer en lengte_m; andere velden worden bij knippen en samenvoegen overgenomen. Snelknoppen voor Rijdend/Varend/Handmatig en afvoer, kenmerken invullen voor een hele selectie, knippen op een klikpunt, samenvoegen met keuze welke gegevens blijven, nieuwe sloot tekenen met snappen, Nr wijzigen. Alles gaat via de bewerkingsmodus van QGIS, dus ongedaan maken (Ctrl+Z) werkt.
+version=1.0.0
+author=Enes Demir
+email=enesdemirpersonal@gmail.com
+homepage=https://github.com/medemir/natmaaien-editor
+repository=https://github.com/medemir/natmaaien-editor
+tracker=https://github.com/medemir/natmaaien-editor/issues
+license=GPL-2.0-or-later
+category=Vector
+icon=icon.png
+experimental=True
+deprecated=False
+tags=water,maintenance,editing,attribute edit,split,merge,ditch
+changelog=1.0.0 Eerste versie.
