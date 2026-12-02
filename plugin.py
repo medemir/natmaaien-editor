@@ -112,13 +112,13 @@ def nr_base(nr):
 class PickTool(QgsMapTool):
     """Clicks on the map, hands back the map point."""
 
-    def __init__(self, canvas, callback, cursor=Qt.CrossCursor):
+    def __init__(self, canvas, callback, cursor=Qt.CursorShape.CrossCursor):
         super().__init__(canvas)
         self.cb = callback
         self.setCursor(cursor)
 
     def canvasReleaseEvent(self, e):
-        if e.button() == Qt.LeftButton:
+        if e.button() == Qt.MouseButton.LeftButton:
             self.cb(self.toMapCoordinates(e.pos()))
 
 
@@ -129,10 +129,10 @@ class DrawTool(QgsMapTool):
         super().__init__(canvas)
         self.snap_fn, self.finish_fn, self.cancel_fn = snap_fn, finish_fn, cancel_fn
         self.pts = []
-        self.rb = QgsRubberBand(canvas, QgsWkbTypes.LineGeometry)
+        self.rb = QgsRubberBand(canvas, QgsWkbTypes.GeometryType.LineGeometry)
         self.rb.setColor(QColor(255, 210, 0, 230))
         self.rb.setWidth(3)
-        self.setCursor(Qt.CrossCursor)
+        self.setCursor(Qt.CursorShape.CrossCursor)
 
     def _redraw(self, extra=None):
         pts = self.pts + ([extra] if extra else [])
@@ -143,19 +143,19 @@ class DrawTool(QgsMapTool):
             self._redraw(self.snap_fn(self.toMapCoordinates(e.pos())))
 
     def canvasReleaseEvent(self, e):
-        if e.button() == Qt.LeftButton:
+        if e.button() == Qt.MouseButton.LeftButton:
             self.pts.append(self.snap_fn(self.toMapCoordinates(e.pos())))
             self._redraw()
-        elif e.button() == Qt.RightButton:
+        elif e.button() == Qt.MouseButton.RightButton:
             self._finish()
 
     def keyPressEvent(self, e):
-        if e.key() in (Qt.Key_Return, Qt.Key_Enter):
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self._finish()
-        elif e.key() == Qt.Key_Escape:
+        elif e.key() == Qt.Key.Key_Escape:
             self.reset()
             self.cancel_fn()
-        elif e.key() == Qt.Key_Backspace and self.pts:
+        elif e.key() == Qt.Key.Key_Backspace and self.pts:
             self.pts.pop()
             self._redraw()
 
@@ -166,7 +166,7 @@ class DrawTool(QgsMapTool):
 
     def reset(self):
         self.pts = []
-        self.rb.reset(QgsWkbTypes.LineGeometry)
+        self.rb.reset(QgsWkbTypes.GeometryType.LineGeometry)
 
     def deactivate(self):
         self.reset()
@@ -191,7 +191,7 @@ class EditorDock(QDockWidget):
         g0 = QGroupBox('Laag')
         l0 = QGridLayout(g0)
         self.cbLayer = QgsMapLayerComboBox()
-        self.cbLayer.setFilters(QgsMapLayerProxyModel.LineLayer)
+        self.cbLayer.setFilters(QgsMapLayerProxyModel.Filter.LineLayer)
         l0.addWidget(self.cbLayer, 0, 0, 1, 4)
         self.btEdit = QPushButton('Bewerken aan')
         self.btEdit.setCheckable(True)
@@ -323,7 +323,7 @@ class EditorDock(QDockWidget):
     # ------------------------------------------------ layer handling
     def pick_default_layer(self):
         for lyr in QgsProject.instance().mapLayers().values():
-            if isinstance(lyr, QgsVectorLayer) and lyr.geometryType() == QgsWkbTypes.LineGeometry \
+            if isinstance(lyr, QgsVectorLayer) and lyr.geometryType() == QgsWkbTypes.GeometryType.LineGeometry \
                     and lyr.fields().indexOf(NR) >= 0 and not lyr.subsetString():
                 self.cbLayer.setLayer(lyr)
                 return
@@ -337,7 +337,7 @@ class EditorDock(QDockWidget):
                 try:
                     sig.disconnect(slot)
                 except (TypeError, RuntimeError) as err:
-                    QgsMessageLog.logMessage(f'Signal was not connected: {err}', 'Natmaaien Editor', Qgis.Info)
+                    QgsMessageLog.logMessage(f'Signal was not connected: {err}', 'Natmaaien Editor', Qgis.MessageLevel.Info)
         self.layer = lyr if isinstance(lyr, QgsVectorLayer) else None
         if self.layer:
             self.layer.selectionChanged.connect(self.on_selection)
@@ -364,11 +364,11 @@ class EditorDock(QDockWidget):
         elif not on and self.layer.isEditable():
             if self.layer.isModified():
                 r = QMessageBox.question(self, 'Natmaaien Editor', 'Wijzigingen opslaan?',
-                                         QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
-                if r == QMessageBox.Cancel:
+                                         QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel)
+                if r == QMessageBox.StandardButton.Cancel:
                     self.sync_edit()
                     return
-                if r == QMessageBox.Save:
+                if r == QMessageBox.StandardButton.Save:
                     self.save()
                     return
                 self.layer.rollBack()
@@ -516,7 +516,7 @@ class EditorDock(QDockWidget):
             self.msg('Tekenen: linkerklik = punt, rechterklik of Enter = klaar, Backspace = punt terug, Esc = stoppen. '
                      'Punten plakken aan bestaande lijnen.')
         else:
-            self.tool = PickTool(self.canvas, self.pick, Qt.PointingHandCursor)
+            self.tool = PickTool(self.canvas, self.pick, Qt.CursorShape.PointingHandCursor)
             self.msg('Selecteren: klik op een sloot. Ctrl+klik voegt toe of haalt weg.')
         self.tool._name = name
         self.tool.deactivated.connect(lambda b=buttons[name]: b.isChecked() and b.setChecked(False))
@@ -566,7 +566,7 @@ class EditorDock(QDockWidget):
     def pick(self, pt):
         from qgis.PyQt.QtWidgets import QApplication
         f, _ = self.nearest(pt)
-        add = bool(QApplication.keyboardModifiers() & Qt.ControlModifier)
+        add = bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier)
         if f is None:
             if not add:
                 self.layer.removeSelection()
@@ -726,7 +726,7 @@ class EditorDock(QDockWidget):
         if not ok or not new or new == str(f[NR]):
             return
         if new in self.all_nrs():
-            if QMessageBox.question(self, 'Nr bestaat al', f'{new} bestaat al. Toch gebruiken?') != QMessageBox.Yes:
+            if QMessageBox.question(self, 'Nr bestaat al', f'{new} bestaat al. Toch gebruiken?') != QMessageBox.StandardButton.Yes:
                 return
         if not self.ensure_edit():
             return
@@ -743,7 +743,7 @@ class EditorDock(QDockWidget):
             return
         names = ', '.join(str(f[NR]) for f in feats) if self.fidx(NR) >= 0 else str(len(feats))
         question = f'Verwijderen: {names}?\n(Ongedaan maken kan tot je opslaat.)'
-        if QMessageBox.question(self, 'Verwijderen', question) != QMessageBox.Yes:
+        if QMessageBox.question(self, 'Verwijderen', question) != QMessageBox.StandardButton.Yes:
             return
         if not self.ensure_edit():
             return
@@ -781,7 +781,7 @@ class NatmaaienEditor:
         if on:
             if self.dock is None:
                 self.dock = EditorDock(self.iface)
-                self.iface.addDockWidget(Qt.RightDockWidgetArea, self.dock)
+                self.iface.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.dock)
                 self.dock.visibilityChanged.connect(lambda v: self.action.setChecked(v))
             self.dock.show()
             self.dock.pick_default_layer()
