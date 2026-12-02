@@ -6,16 +6,16 @@ import re
 from qgis.PyQt.QtCore import Qt, QVariant
 from qgis.PyQt.QtGui import QIcon, QColor
 from qgis.PyQt.QtWidgets import (
-    QAction, QDockWidget, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
+    QAction, QDockWidget, QWidget, QVBoxLayout, QGridLayout,
     QGroupBox, QLabel, QPushButton, QComboBox, QLineEdit, QPlainTextEdit,
-    QMessageBox, QScrollArea, QToolButton, QInputDialog
+    QMessageBox, QScrollArea, QInputDialog
 )
 from qgis.core import (
     QgsProject, QgsMapLayerProxyModel, QgsWkbTypes, QgsGeometry, QgsFeature,
-    QgsFeatureRequest, QgsPointXY, QgsRectangle, QgsLineString,
-    QgsVectorLayer
+    QgsFeatureRequest, QgsPointXY, QgsRectangle,
+    QgsVectorLayer, QgsMessageLog, Qgis
 )
-from qgis.gui import QgsMapLayerComboBox, QgsMapTool, QgsRubberBand, QgsVertexMarker
+from qgis.gui import QgsMapLayerComboBox, QgsMapTool, QgsRubberBand
 
 KEEP = '— niet wijzigen —'
 OPTIONS = {
@@ -98,11 +98,8 @@ def substring(line_geom, start, end):
 def val(v):
     if v is None:
         return ''
-    try:
-        if isinstance(v, QVariant) and v.isNull():
-            return ''
-    except Exception:
-        pass
+    if isinstance(v, QVariant) and v.isNull():
+        return ''
     return '' if str(v) == 'NULL' else v
 
 
@@ -334,12 +331,13 @@ class EditorDock(QDockWidget):
 
     def set_layer(self, lyr):
         if self.layer is not None:
-            try:
-                self.layer.selectionChanged.disconnect(self.on_selection)
-                self.layer.editingStarted.disconnect(self.sync_edit)
-                self.layer.editingStopped.disconnect(self.sync_edit)
-            except Exception:
-                pass
+            for sig, slot in ((self.layer.selectionChanged, self.on_selection),
+                              (self.layer.editingStarted, self.sync_edit),
+                              (self.layer.editingStopped, self.sync_edit)):
+                try:
+                    sig.disconnect(slot)
+                except (TypeError, RuntimeError) as err:
+                    QgsMessageLog.logMessage(f'Signal was not connected: {err}', 'Natmaaien Editor', Qgis.Info)
         self.layer = lyr if isinstance(lyr, QgsVectorLayer) else None
         if self.layer:
             self.layer.selectionChanged.connect(self.on_selection)
@@ -744,7 +742,8 @@ class EditorDock(QDockWidget):
             self.msg('Selecteer eerst wat je wilt verwijderen.')
             return
         names = ', '.join(str(f[NR]) for f in feats) if self.fidx(NR) >= 0 else str(len(feats))
-        if QMessageBox.question(self, 'Verwijderen', f'Verwijderen: {names}?\n(Ongedaan maken kan tot je opslaat.)') != QMessageBox.Yes:
+        question = f'Verwijderen: {names}?\n(Ongedaan maken kan tot je opslaat.)'
+        if QMessageBox.question(self, 'Verwijderen', question) != QMessageBox.Yes:
             return
         if not self.ensure_edit():
             return
