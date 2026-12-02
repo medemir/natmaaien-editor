@@ -205,7 +205,7 @@ class EditorDock(QDockWidget):
         l0.addWidget(self.btUndo, 1, 2)
         l0.addWidget(self.btRedo, 1, 3)
         self.edFind = QLineEdit()
-        self.edFind.setPlaceholderText('Zoek Nr, bv. S047 of S273b')
+        self.edFind.setPlaceholderText('Zoek Nr, bv. S012 of S034b')
         self.btFind = QPushButton('Zoek')
         l0.addWidget(self.edFind, 2, 0, 1, 3)
         l0.addWidget(self.btFind, 2, 3)
