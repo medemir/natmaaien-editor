@@ -20,7 +20,7 @@ from qgis.gui import QgsMapLayerComboBox, QgsMapTool, QgsRubberBand
 KEEP = '— niet wijzigen —'
 OPTIONS = {
     'maaimethode': ['Rijdend vanaf de kant', 'Varend', 'Handmatig'],
-    'bereikbaar': ['Via openbaar terrein', 'Via particulier terrein', 'n.v.t. (varend)'],
+    'bereikbaar': ['Via openbaar terrein', 'Via particulier terrein', 'Nader bepalen', 'n.v.t. (varend)'],
     'afvoer': ['Ja', 'Nee'],
     'afspraak': ['Ja', 'Nee', 'In overleg'],
     'maaizijde': ['Noordzijde', 'Noordoostzijde', 'Oostzijde', 'Zuidoostzijde', 'Zuidzijde',
@@ -122,6 +122,53 @@ class PickTool(QgsMapTool):
             self.cb(self.toMapCoordinates(e.pos()))
 
 
+class SelectTool(QgsMapTool):
+    """Click = select one, drag = select everything in the rectangle.
+    Shift adds to the selection, Ctrl adds or removes (toggle)."""
+
+    def __init__(self, canvas, click_cb, rect_cb):
+        super().__init__(canvas)
+        self.click_cb, self.rect_cb = click_cb, rect_cb
+        self.start = None
+        self.dragging = False
+        self.rb = QgsRubberBand(canvas, QgsWkbTypes.GeometryType.PolygonGeometry)
+        self.rb.setColor(QColor(200, 55, 30, 50))
+        self.rb.setStrokeColor(QColor(200, 55, 30, 220))
+        self.rb.setWidth(2)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def canvasPressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.start = e.pos()
+            self.dragging = False
+
+    def canvasMoveEvent(self, e):
+        if self.start is None:
+            return
+        if (e.pos() - self.start).manhattanLength() > 5:
+            self.dragging = True
+            a = self.toMapCoordinates(self.start)
+            b = self.toMapCoordinates(e.pos())
+            self.rb.setToGeometry(QgsGeometry.fromRect(QgsRectangle(a, b)), None)
+
+    def canvasReleaseEvent(self, e):
+        if e.button() != Qt.MouseButton.LeftButton or self.start is None:
+            return
+        mods = e.modifiers()
+        if self.dragging:
+            rect = QgsRectangle(self.toMapCoordinates(self.start), self.toMapCoordinates(e.pos()))
+            self.rb.reset(QgsWkbTypes.GeometryType.PolygonGeometry)
+            self.rect_cb(rect, mods)
+        else:
+            self.click_cb(self.toMapCoordinates(e.pos()), mods)
+        self.start = None
+        self.dragging = False
+
+    def deactivate(self):
+        self.rb.reset(QgsWkbTypes.GeometryType.PolygonGeometry)
+        super().deactivate()
+
+
 class DrawTool(QgsMapTool):
     """Left click adds a point, right click or Enter finishes, Esc cancels, Backspace removes."""
 
@@ -205,7 +252,7 @@ class EditorDock(QDockWidget):
         l0.addWidget(self.btUndo, 1, 2)
         l0.addWidget(self.btRedo, 1, 3)
         self.edFind = QLineEdit()
-        self.edFind.setPlaceholderText('Zoek Nr, bv. S012 of S034b')
+        self.edFind.setPlaceholderText('Zoek Nr: S012, of meer: S012, S020-S030')
         self.btFind = QPushButton('Zoek')
         l0.addWidget(self.edFind, 2, 0, 1, 3)
         l0.addWidget(self.btFind, 2, 3)
@@ -216,6 +263,32 @@ class EditorDock(QDockWidget):
         self.lbSel.setWordWrap(True)
         self.lbSel.setStyleSheet('padding:4px;background:#f2efe9;border-radius:4px')
         lay.addWidget(self.lbSel)
+
+        # selection tools
+        gS = QGroupBox('Selecteren')
+        lS = QGridLayout(gS)
+        self.btSelect = QPushButton('Selecteren op kaart')
+        self.btSelect.setCheckable(True)
+        self.btSelect.setToolTip('Klik = één sloot. Sleep een rechthoek = alle sloten erin.\n'
+                                 'Shift = toevoegen, Ctrl = toevoegen of weghalen.')
+        self.btSelect.setStyleSheet('font-weight:bold')
+        lS.addWidget(self.btSelect, 0, 0, 1, 2)
+        sel_actions = [
+            ('Alles in beeld', self.select_in_view, 'Selecteer alle slootdelen die nu op de kaart te zien zijn.'),
+            ('Aansluitende erbij', self.select_connected, 'Voeg de slootdelen toe die aan de selectie vastzitten. Klik vaker om verder te groeien.'),
+            ('Zelfde maaimethode', lambda: self.select_same('maaimethode'), 'Selecteer alle slootdelen met dezelfde maaimethode als de selectie.'),
+            ('Zelfde bereikbaarheid', lambda: self.select_same('bereikbaar'), 'Selecteer alle slootdelen met dezelfde bereikbaarheid als de selectie.'),
+            ('Selectie omkeren', self.invert_selection, 'Alles wat niet geselecteerd is wordt geselecteerd, en andersom.'),
+            ('Selectie wissen', self.clear_selection, 'Niets meer geselecteerd.'),
+            ('Zoom naar selectie', self.zoom_selection, 'Zoom de kaart naar de geselecteerde slootdelen.'),
+            ('Selectie in tabel', self.open_table, 'Open de attributentabel met alleen de geselecteerde slootdelen.'),
+        ]
+        for i, (txt, fn, tip) in enumerate(sel_actions):
+            b = QPushButton(txt)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, f=fn: f())
+            lS.addWidget(b, 1 + i // 2, i % 2)
+        lay.addWidget(gS)
 
         # quick buttons
         g1 = QGroupBox('Snel invullen voor de selectie')
@@ -228,6 +301,8 @@ class EditorDock(QDockWidget):
             ('Afvoer nee', {'afvoer': 'Nee'}, '#8c8c8c'),
             ('Particulier', {'bereikbaar': 'Via particulier terrein'}, '#803caa'),
             ('Openbaar', {'bereikbaar': 'Via openbaar terrein'}, '#444444'),
+            ('Nader bepalen', {'bereikbaar': 'Nader bepalen'}, '#f0be00'),
+            ('Afspraak ja', {'afspraak': 'Ja'}, '#1d6b3d'),
         ]
         for i, (txt, vals, col) in enumerate(quick):
             b = QPushButton(txt)
@@ -273,12 +348,8 @@ class EditorDock(QDockWidget):
         self.btDraw = QPushButton('+ Nieuwe sloot tekenen')
         self.btDraw.setCheckable(True)
         self.btDraw.setToolTip('Linkerklik: punt. Rechterklik of Enter: klaar. Backspace: punt terug. Esc: stoppen.')
-        self.btSelect = QPushButton('Selecteren op kaart')
-        self.btSelect.setCheckable(True)
-        self.btSelect.setToolTip('Klik op een sloot om te selecteren; Ctrl+klik voegt toe.')
-        l3.addWidget(self.btSelect, 0, 0)
-        l3.addWidget(self.btSplit, 0, 1)
-        l3.addWidget(self.btDraw, 1, 0, 1, 2)
+        l3.addWidget(self.btSplit, 0, 0)
+        l3.addWidget(self.btDraw, 0, 1)
         self.cbKeep = QComboBox()
         self.cbKeep.setToolTip('Van welk slootdeel worden Nr en kenmerken overgenomen?')
         self.btMerge = QPushButton('Samenvoegen')
@@ -415,7 +486,7 @@ class EditorDock(QDockWidget):
         feats = self.selected()
         self.cbKeep.clear()
         if not feats:
-            self.lbSel.setText('Niets geselecteerd. Gebruik "Selecteren op kaart" of zoek een Nr.')
+            self.lbSel.setText('Niets geselecteerd. Klik op "Selecteren op kaart" en klik of sleep op de kaart, of zoek Nrs.')
             return
         nrs = [str(f[NR]) if self.fidx(NR) >= 0 else str(f.id()) for f in feats]
         tot = sum(f.geometry().length() for f in feats)
@@ -429,28 +500,54 @@ class EditorDock(QDockWidget):
                 parts.append(f'Berm: {val(f["berm_m"]) or "–"} m')
             self.lbSel.setText('<br>'.join(parts))
         else:
-            self.lbSel.setText(f'<b>{len(feats)} slootdelen</b> · {tot:.0f} m<br>' + ', '.join(sorted(nrs)[:40])
-                               + (' …' if len(nrs) > 40 else ''))
+            lines = [f'<b>{len(feats)} slootdelen</b> · {tot:.0f} m']
+            for k in ['maaimethode', 'bereikbaar', 'afvoer']:
+                if self.fidx(k) >= 0:
+                    cnt = {}
+                    for f in feats:
+                        v = val(f[k]) or '–'
+                        cnt[v] = cnt.get(v, 0) + 1
+                    lines.append(f'{LABELS[k]}: ' + ', '.join(f'{v} ({n})' for v, n in sorted(cnt.items(), key=lambda t: -t[1])))
+            lines.append(', '.join(sorted(nrs)[:40]) + (' …' if len(nrs) > 40 else ''))
+            self.lbSel.setText('<br>'.join(lines))
         for f, n in sorted(zip(feats, nrs), key=lambda t: t[1]):
             self.cbKeep.addItem(n, f.id())
 
     def find(self):
         if not self.layer:
             return
-        q = self.edFind.text().strip().upper()
-        if not q:
+        text = self.edFind.text().strip().upper()
+        if not text:
             return
-        if re.match(r'^\d+[A-Z]?$', q):
-            q = 'S' + q.zfill(3 + (1 if q[-1].isalpha() else 0))
-        expr = f'upper("{NR}") = \'{q}\''
-        ids = [f.id() for f in self.layer.getFeatures(QgsFeatureRequest().setFilterExpression(expr))]
+        wanted, ranges = set(), []
+        for tok in re.split(r'[,;\s]+', text):
+            if not tok:
+                continue
+            m = re.match(r'^S?(\d+)\s*-\s*S?(\d+)$', tok)
+            if m:
+                a, b = sorted((int(m.group(1)), int(m.group(2))))
+                ranges.append((a, b))
+                continue
+            if re.match(r'^\d+[A-Z]?$', tok):
+                tok = 'S' + tok.zfill(3 + (1 if tok[-1].isalpha() else 0))
+            wanted.add(tok)
+        ids = []
+        for f in self.layer.getFeatures():
+            nr = str(f[NR]).upper()
+            hit = nr in wanted
+            if not hit and ranges:
+                m = re.match(r'^S(\d+)', nr)
+                hit = bool(m) and any(a <= int(m.group(1)) <= b for a, b in ranges)
+            if hit:
+                ids.append(f.id())
+        q = text
         if not ids:
             self.msg(f'{q} niet gevonden.')
             return
         self.layer.selectByIds(ids)
         self.canvas.zoomToSelected(self.layer)
         self.canvas.zoomScale(max(self.canvas.scale(), 1500))
-        self.msg(f'{q} geselecteerd.')
+        self.msg(f'{len(ids)} slootdeel/-delen geselecteerd.')
 
     # ------------------------------------------------ attributes
     def apply_values(self, vals, label=None):
@@ -516,8 +613,9 @@ class EditorDock(QDockWidget):
             self.msg('Tekenen: linkerklik = punt, rechterklik of Enter = klaar, Backspace = punt terug, Esc = stoppen. '
                      'Punten plakken aan bestaande lijnen.')
         else:
-            self.tool = PickTool(self.canvas, self.pick, Qt.CursorShape.PointingHandCursor)
-            self.msg('Selecteren: klik op een sloot. Ctrl+klik voegt toe of haalt weg.')
+            self.tool = SelectTool(self.canvas, self.pick, self.pick_rect)
+            self.msg('Selecteren: klik op een sloot of sleep een rechthoek. '
+                     'Shift = toevoegen, Ctrl = toevoegen of weghalen.')
         self.tool._name = name
         self.tool.deactivated.connect(lambda b=buttons[name]: b.isChecked() and b.setChecked(False))
         self.canvas.setMapTool(self.tool)
@@ -563,20 +661,105 @@ class EditorDock(QDockWidget):
         g = f.geometry().nearestPoint(QgsGeometry.fromPointXY(p)).asPoint()
         return self.to_canvas(QgsPointXY(g))
 
-    def pick(self, pt):
+    def _combine(self, ids, mods):
+        """Apply new ids to the selection: replace, add (Shift) or toggle (Ctrl)."""
+        cur = set(self.layer.selectedFeatureIds())
+        ids = set(ids)
+        if mods & Qt.KeyboardModifier.ControlModifier:
+            cur.symmetric_difference_update(ids)
+        elif mods & Qt.KeyboardModifier.ShiftModifier:
+            cur |= ids
+        else:
+            cur = ids
+        self.layer.selectByIds(list(cur))
+
+    def pick(self, pt, mods=None):
         from qgis.PyQt.QtWidgets import QApplication
+        if mods is None:
+            mods = QApplication.keyboardModifiers()
+        if not self.layer:
+            return
         f, _ = self.nearest(pt)
-        add = bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier)
         if f is None:
-            if not add:
+            if not (mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)):
                 self.layer.removeSelection()
             return
-        if add:
-            ids = set(self.layer.selectedFeatureIds())
-            ids.symmetric_difference_update({f.id()})
-            self.layer.selectByIds(list(ids))
-        else:
-            self.layer.selectByIds([f.id()])
+        self._combine([f.id()], mods)
+
+    def _ids_in_rect(self, rect):
+        from qgis.core import QgsCoordinateTransform
+        src = self.canvas.mapSettings().destinationCrs()
+        if src != self.layer.crs():
+            rect = QgsCoordinateTransform(src, self.layer.crs(), QgsProject.instance()).transformBoundingBox(rect)
+        rg = QgsGeometry.fromRect(rect)
+        return [f.id() for f in self.layer.getFeatures(QgsFeatureRequest().setFilterRect(rect)) if f.geometry().intersects(rg)]
+
+    def pick_rect(self, rect, mods):
+        if not self.layer:
+            return
+        ids = self._ids_in_rect(rect)
+        self._combine(ids, mods)
+        self.msg(f'{len(ids)} slootdeel/-delen in de rechthoek; {self.layer.selectedFeatureCount()} geselecteerd.')
+
+    def select_in_view(self):
+        if not self.layer:
+            return
+        ids = self._ids_in_rect(self.canvas.extent())
+        self.layer.selectByIds(ids)
+        self.msg(f'{len(ids)} slootdelen in beeld geselecteerd.')
+
+    def select_connected(self):
+        if not self.layer:
+            return
+        feats = self.selected()
+        if not feats:
+            self.msg('Selecteer eerst één sloot; daarna voegt deze knop de aansluitende sloten toe.')
+            return
+        tol = max(0.5, self.canvas.mapUnitsPerPixel() * 2)
+        cur = set(self.layer.selectedFeatureIds())
+        geoms = [f.geometry() for f in feats]
+        box = QgsRectangle(geoms[0].boundingBox())
+        for g in geoms[1:]:
+            box.combineExtentWith(g.boundingBox())
+        box.grow(tol)
+        union = QgsGeometry.unaryUnion(geoms).buffer(tol, 4)
+        new = [f.id() for f in self.layer.getFeatures(QgsFeatureRequest().setFilterRect(box))
+               if f.id() not in cur and f.geometry().intersects(union)]
+        self.layer.selectByIds(list(cur | set(new)))
+        self.msg(f'{len(new)} aansluitende slootdelen toegevoegd. Klik nog eens om verder te groeien.')
+
+    def select_same(self, field):
+        if not self.layer or self.fidx(field) < 0:
+            self.msg(f'Deze laag heeft geen veld {field}.')
+            return
+        feats = self.selected()
+        if not feats:
+            self.msg('Selecteer eerst een sloot met de waarde die je zoekt.')
+            return
+        values = sorted({str(val(f[field])) for f in feats})
+        ids = [f.id() for f in self.layer.getFeatures() if str(val(f[field])) in values]
+        self.layer.selectByIds(ids)
+        self.msg(f'{len(ids)} slootdelen met {LABELS.get(field, field).lower()} ' + ' / '.join(v or '(leeg)' for v in values) + '.')
+
+    def invert_selection(self):
+        if self.layer:
+            self.layer.invertSelection()
+
+    def clear_selection(self):
+        if self.layer:
+            self.layer.removeSelection()
+
+    def zoom_selection(self):
+        if self.layer and self.layer.selectedFeatureCount():
+            self.canvas.zoomToSelected(self.layer)
+
+    def open_table(self):
+        if not self.layer:
+            return
+        ids = self.layer.selectedFeatureIds()
+        expr = ('$id IN (' + ','.join(str(i) for i in ids) + ')') if ids else ''
+        self.iface.showAttributeTable(self.layer, expr)
+        self.msg('Attributentabel geopend' + (f' met {len(ids)} geselecteerde slootdelen.' if ids else '.'))
 
     # ------------------------------------------------ numbering
     def all_nrs(self):
