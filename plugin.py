@@ -8,7 +8,7 @@ from qgis.PyQt.QtGui import QIcon, QColor
 from qgis.PyQt.QtWidgets import (
     QAction, QDockWidget, QWidget, QVBoxLayout, QGridLayout,
     QGroupBox, QLabel, QPushButton, QComboBox, QLineEdit, QPlainTextEdit,
-    QMessageBox, QScrollArea, QInputDialog
+    QMessageBox, QScrollArea, QInputDialog, QSpinBox, QHBoxLayout
 )
 from qgis.core import (
     QgsProject, QgsMapLayerProxyModel, QgsWkbTypes, QgsGeometry, QgsFeature,
@@ -288,6 +288,17 @@ class EditorDock(QDockWidget):
             b.setToolTip(tip)
             b.clicked.connect(lambda _=False, f=fn: f())
             lS.addWidget(b, 1 + i // 2, i % 2)
+        rowGap = QHBoxLayout()
+        rowGap.addWidget(QLabel('Aansluitend = gat tot'))
+        self.spGap = QSpinBox()
+        self.spGap.setRange(0, 100)
+        self.spGap.setValue(10)
+        self.spGap.setSuffix(' m')
+        self.spGap.setToolTip('Sloten langs een weg worden vaak onderbroken door een duiker of inrit. '
+                              'Tot deze afstand tellen ze nog als aansluitend.')
+        rowGap.addWidget(self.spGap)
+        rowGap.addStretch(1)
+        lS.addLayout(rowGap, 1 + (len(sel_actions) + 1) // 2, 0, 1, 2)
         lay.addWidget(gS)
 
         # quick buttons
@@ -715,7 +726,7 @@ class EditorDock(QDockWidget):
         if not feats:
             self.msg('Selecteer eerst één sloot; daarna voegt deze knop de aansluitende sloten toe.')
             return
-        tol = max(0.5, self.canvas.mapUnitsPerPixel() * 2)
+        tol = max(0.5, float(self.spGap.value()))
         cur = set(self.layer.selectedFeatureIds())
         geoms = [f.geometry() for f in feats]
         box = QgsRectangle(geoms[0].boundingBox())
